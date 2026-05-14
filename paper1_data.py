@@ -1,7 +1,7 @@
 import numpy as np
 import cv2 as cv
 from matplotlib import pyplot as plt
-
+import random
 '''
 clean image → synthetic turbulence → distorted image
 
@@ -52,8 +52,8 @@ def GenerateDisplacement(H,W):
     s3x = cv.GaussianBlur(n3x, (0,0), 2)   
     s3y = cv.GaussianBlur(n3y, (0,0), 2)
 
-    dx = 4*Normalize(s1x) + 3*Normalize(s2x) + 2*Normalize(s3x)
-    dy = 4*Normalize(s1y) + 3*Normalize(s2y) + 2*Normalize(s3y)
+    dx = 3*Normalize(s1x) + 2*Normalize(s2x) + Normalize(s3x)
+    dy = 3*Normalize(s1y) + 2*Normalize(s2y) + Normalize(s3y)
 
     return dx, dy
 
@@ -123,7 +123,7 @@ def AddNoise(image, sigma=5):
 def ApplySpatialEnvelope(dx, dy, H, W):
     # ----- Step 1: random smooth field -----
     noise = np.random.randn(H, W).astype(np.float32)
-    smooth = cv.GaussianBlur(noise, (0, 0), sigmaX=1, sigmaY=0.1)
+    smooth = cv.GaussianBlur(noise, (0, 0), sigmaX=random.uniform(2, 3), sigmaY=random.uniform(0.1, 0.5))
     # normalize to [0,1]
     smooth = (smooth - smooth.min()) / (smooth.max() - smooth.min() + 1e-8)
     # ----- Step 2: random center bias -----
@@ -145,42 +145,51 @@ def ApplySpatialEnvelope(dx, dy, H, W):
 
 
 
-def main(path):
-    img = cv.imread(path)  # grayscale
+def main(path, req=5):
+    img = cv.imread(path)
+    if img is None: return
+    img = cv.resize(img, (512, 512))
 
-    H, W , c= img.shape
+    H, W, c = img.shape
 
-    dx, dy = GenerateDisplacement(H, W)
-    dx, dy, envelope = ApplySpatialEnvelope(dx, dy, H, W)
-    out1 = Warp(img, dx, dy, 2)
-    variation=Normalize(ComputeVariation(dx, dy))
-    blured1 = ApplyBlur(out1,variation)
+    distorted_images = []
+    for _ in range(req):
+        dx, dy = GenerateDisplacement(H, W)
+        dx, dy, envelope = ApplySpatialEnvelope(dx, dy, H, W)
+        out1 = Warp(img, dx, dy, random.uniform(1.25, 1.5))
+        variation = Normalize(ComputeVariation(dx, dy))
+        blured1 = ApplyBlur(out1, variation)
 
-    # for i in range(layer):
+        nx, ny = NewDisplacemnt(dx, dy, blured1)
+        
+        outN = Warp(blured1, nx, ny, random.uniform(1, 1.25))
+        varitionN = Normalize(ComputeVariation(nx, ny))
+        bluredN = ApplyBlur(outN, varitionN)
+        final = AddNoise(bluredN)
+        distorted_images.append(final)
 
-    nx, ny = NewDisplacemnt(dx,dy,blured1)
-    
-    outN = Warp(blured1, nx, ny, 2.5)
-    varitionN = Normalize(ComputeVariation(nx,ny))
-    bluredN = ApplyBlur(outN,varitionN)
-    final = AddNoise(bluredN)
+    # Create subplots for display
+    cols = 3
+    rows = (req + 1 + cols - 1) // cols
+    plt.figure(figsize=(18, 5 * rows))
 
-    # cv.imshow("dx", Normalize(dx))
-    # cv.imshow("dy", Normalize(dy))
-    # cv.imshow("variation", variation)
+    # Show original
+    plt.subplot(rows, cols, 1)
+    plt.imshow(cv.cvtColor(img, cv.COLOR_BGR2RGB))
+    plt.title("Original Image")
+    plt.axis('off')
 
-    cv.imshow("original", img)
-    # cv.imshow("cv warp", out1)
-    # cv.imshow("blured1", blured1)
-    # cv.imshow("cv warp2", outN)
-    # cv.imshow("blured", bluredN)
-    cv.imshow("final", final)
-    cv.imshow("env", envelope)
+    # Show distorted versions
+    for i, dist_img in enumerate(distorted_images):
+        plt.subplot(rows, cols, i + 2)
+        plt.imshow(cv.cvtColor(dist_img, cv.COLOR_BGR2RGB))
+        plt.title(f"Distortion Instance {i+1}")
+        plt.axis('off')
 
-
-    cv.waitKey(0)
+    plt.tight_layout()
+    plt.show()
 
 
 
 if __name__ == "__main__":
-    main(path="/home/ihtgoot/CV/detailed-shot-of-ripples-at-sunset-free-image.jpeg")
+    main(path="0018.png")
